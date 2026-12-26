@@ -20,8 +20,11 @@ keyAlias=ottochat
 storeFile=/绝对路径/ottochat-release.jks
 ```
 
-在 `android/app/build.gradle.kts` 里增加 `signingConfigs.release` 并在 `buildTypes.release` 中使用它；
-`keystore` / `key.properties` 已加入 `.gitignore`。
+仓库里的 `android/app/build.gradle.kts` 已经支持：存在 `android/key.properties` 时自动用其中的
+`signingConfigs.release`（否则回退 debug，方便本地构建）。`keystore` / `key.properties` 已加入 `.gitignore`。
+
+> 维护者注意：正式 keystore 与密码不要提交、不要发到公开渠道；丢失后无法给已安装用户升级。
+> 当前维护者密钥保存在本机 `/root/workspace/ottochat-signing/`（含使用说明），请另行离线备份。
 
 ## 2. 发布前检查
 
