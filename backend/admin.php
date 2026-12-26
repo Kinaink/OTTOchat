@@ -25,9 +25,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($title === '' || $body === '') {
                 $messages[] = '标题和内容不能为空';
             } else {
+                $isSqlite = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+                $now = $isSqlite ? "datetime('now','localtime')" : 'NOW()';
                 $stmt = $pdo->prepare(
-                    'INSERT INTO pushes (title, body, url, target_uid, created_at)
-                     VALUES (?, ?, ?, ?, NOW())'
+                    "INSERT INTO pushes (title, body, url, target_uid, created_at)
+                     VALUES (?, ?, ?, ?, $now)"
                 );
                 $stmt->execute([$title, $body, $url, $uid]);
                 $messages[] = '已创建推送 #' . $pdo->lastInsertId() . '，客户端 5 秒内会收到';

@@ -23,6 +23,16 @@ function db(array $config): PDO
     return $pdo;
 }
 
+function isSqlite(PDO $pdo): bool
+{
+    return $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+}
+
+function nowExpr(PDO $pdo): string
+{
+    return isSqlite($pdo) ? "datetime('now','localtime')" : 'NOW()';
+}
+
 function param(string $name, string $default = ''): string
 {
     if (isset($_POST[$name])) return trim((string)$_POST[$name]);
@@ -43,11 +53,20 @@ function touchDevice(PDO $pdo, int $uid, string $token): void
 {
     if ($uid <= 0 || $token === '') return;
     $hash = hash('sha256', $token);
-    $stmt = $pdo->prepare(
-        'INSERT INTO devices (uid, token_hash, created_at, last_seen)
-         VALUES (:uid, :h, NOW(), NOW())
-         ON DUPLICATE KEY UPDATE last_seen = NOW()'
-    );
+    $now = nowExpr($pdo);
+    if (isSqlite($pdo)) {
+        $stmt = $pdo->prepare(
+            "INSERT INTO devices (uid, token_hash, created_at, last_seen)
+             VALUES (:uid, :h, $now, $now)
+             ON CONFLICT(uid, token_hash) DO UPDATE SET last_seen = $now"
+        );
+    } else {
+        $stmt = $pdo->prepare(
+            "INSERT INTO devices (uid, token_hash, created_at, last_seen)
+             VALUES (:uid, :h, NOW(), NOW())
+             ON DUPLICATE KEY UPDATE last_seen = NOW()"
+        );
+    }
     $stmt->execute([':uid' => $uid, ':h' => $hash]);
 }
 
@@ -86,10 +105,12 @@ try {
             $rows = $stmt->fetchAll();
 
             if ($rows) {
-                $ins = $pdo->prepare(
-                    'INSERT IGNORE INTO deliveries (push_id, uid, delivered_at)
-                     VALUES (:pid, :uid, NOW())'
-                );
+                $insSql = isSqlite($pdo)
+                    ? "INSERT OR IGNORE INTO deliveries (push_id, uid, delivered_at)
+                       VALUES (:pid, :uid, datetime('now','localtime'))"
+                    : 'INSERT IGNORE INTO deliveries (push_id, uid, delivered_at)
+                       VALUES (:pid, :uid, NOW())';
+                $ins = $pdo->prepare($insSql);
                 foreach ($rows as $r) {
                     $ins->execute([':pid' => $r['id'], ':uid' => $uid]);
                 }
@@ -103,9 +124,10 @@ try {
             $url = param('url');
             $target = (int)param('uid', '0');
             if ($title === '' || $body === '') respond(false, null, 'empty_message');
+            $now = nowExpr($pdo);
             $stmt = $pdo->prepare(
-                'INSERT INTO pushes (title, body, url, target_uid, created_at)
-                 VALUES (:t, :b, :u, :uid, NOW())'
+                "INSERT INTO pushes (title, body, url, target_uid, created_at)
+                 VALUES (:t, :b, :u, :uid, $now)"
             );
             $stmt->execute([':t' => $title, ':b' => $body, ':u' => $url, ':uid' => $target]);
             respond(true, ['id' => (int)$pdo->lastInsertId()]);
