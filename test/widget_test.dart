@@ -7,7 +7,7 @@ void main() {
   testWidgets('login page renders', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: LoginPage()));
     await tester.pump();
-    expect(find.text('OTTOchat'), findsOneWidget);
+    expect(find.text('登录你的账号'), findsOneWidget);
     expect(find.text('登录'), findsOneWidget);
   });
 }
