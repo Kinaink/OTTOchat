@@ -323,17 +323,25 @@ class _ConversationsPageState extends State<ConversationsPage>
 
   List<Conversation> get _sorted {
     final pinned = <Conversation>[];
+    final unread = <Conversation>[];
     final rest = <Conversation>[];
     for (final c in _items) {
       if (_pins.contains(c.uid)) {
         pinned.add(c);
+      } else if (c.unread > 0) {
+        // 有新消息（红点）的会话排到最上面，不用往下滑找
+        unread.add(c);
       } else {
         rest.add(c);
       }
     }
     pinned.sort((a, b) =>
         _pins.indexOf(a.uid).compareTo(_pins.indexOf(b.uid)));
-    return [...pinned, ...rest];
+    int byTime(Conversation a, Conversation b) =>
+        b.lastTime.compareTo(a.lastTime);
+    unread.sort(byTime);
+    rest.sort(byTime);
+    return [...pinned, ...unread, ...rest];
   }
 
   Future<void> _togglePin(Conversation c) async {

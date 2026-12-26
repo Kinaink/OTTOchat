@@ -12,6 +12,38 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val channel = "ottochat/keepalive"
+    private val notificationChannel = "ottochat/notification"
+
+    private var lastTapId = 0
+    private var lastTapPayload: String? = null
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleNotificationIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    /// 通知点击后 Activity 的 intent 带 SELECT_NOTIFICATION action 和 payload；
+    /// 统一转发给 Dart（引擎常驻时 Dart main 不会重跑，插件启动参数拿不到点击）
+    private fun handleNotificationIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.action != "SELECT_NOTIFICATION") return
+        val payload = intent.getStringExtra("payload")
+        intent.action = null
+        if (payload.isNullOrEmpty()) return
+        lastTapId += 1
+        lastTapPayload = payload
+        try {
+            val engine = flutterEngine ?: return
+            MethodChannel(engine.dartExecutor.binaryMessenger, notificationChannel)
+                .invokeMethod("notificationTap", mapOf("id" to lastTapId, "payload" to payload))
+        } catch (_: Exception) {
+        }
+    }
 
     override fun provideFlutterEngine(context: Context): FlutterEngine? {
         return FlutterEngineCache.getInstance().get(OttoApplication.ENGINE_ID)
@@ -21,6 +53,19 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, notificationChannel).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "consumePendingTap" -> {
+                    val p = lastTapPayload
+                    if (p.isNullOrEmpty()) {
+                        result.success(null)
+                    } else {
+                        result.success(mapOf("id" to lastTapId, "payload" to p))
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channel).setMethodCallHandler { call, result ->
             when (call.method) {
                 "isIgnoringBatteryOptimizations" -> {

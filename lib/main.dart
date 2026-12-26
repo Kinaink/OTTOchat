@@ -23,7 +23,8 @@ void main() async {
   ));
   await session.load();
   await SoundStore.load();
-  await AppNotifications.init(onTap: handleNotificationPayload);
+  await AppNotifications.init();
+  initNativeNotificationTap();
   runApp(const OttoChatApp());
 }
 

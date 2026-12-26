@@ -58,10 +58,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       try {
         AppBadgePlus.updateBadge(_unread);
       } catch (_) {}
-      final pending = AppNotifications.consumePendingPayload();
-      if (pending != null && pending.isNotEmpty) {
-        handleNotificationPayload(pending);
-      }
+      consumeNativePendingTap();
     });
   }
 
@@ -82,6 +79,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       SelfProfile.refresh();
       KeepAliveHelper.startKeepAlive();
       PushService.start();
+      consumeNativePendingTap();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       AppState.foreground = false;
