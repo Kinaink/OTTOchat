@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 /// 当前版本
-const String kAppVersion = '5.1.5';
+const String kAppVersion = '5.1.6';
 
 /// 更新检测 JSON 地址（可自行修改为你部署的地址）
 const String kUpdateJsonUrl = 'https://ulic.cc/ottochat_update.json';
