@@ -16,6 +16,8 @@ import '../markdown_utils.dart';
 import '../models.dart';
 import '../session.dart';
 import '../widgets/avatar.dart';
+import '../widgets/sticker_panel.dart';
+import 'emoji_market_page.dart';
 import '../widgets/net_image.dart';
 import '../widgets/markdown_text.dart';
 import 'chat_background_page.dart';
@@ -52,6 +54,7 @@ class _ChatroomPageState extends State<ChatroomPage> {
   bool _visible = true;
   bool _showJump = false;
   bool _uploading = false;
+  bool _showStickers = false;
   Set<int> _lastBlocked = {};
 
   @override
@@ -380,6 +383,12 @@ class _ChatroomPageState extends State<ChatroomPage> {
     }
   }
 
+  Future<void> _openMarket() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const EmojiMarketPage()),
+    );
+  }
+
   Future<void> _pickImage() async {
     if (_uploading) return;
     final picked = await ImagePicker().pickImage(
@@ -699,6 +708,17 @@ class _ChatroomPageState extends State<ChatroomPage> {
                     ),
                   ),
           ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.bottomCenter,
+            child: _showStickers
+                ? StickerPanel(
+                    onPick: (url) => _sendContent('![]($url)'),
+                    onOpenMarket: _openMarket,
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
           SafeArea(
             top: false,
             child: Container(
@@ -709,6 +729,21 @@ class _ChatroomPageState extends State<ChatroomPage> {
               ),
               child: Row(
                 children: [
+                  IconButton(
+                    tooltip: '表情',
+                    onPressed: () {
+                      FocusScope.of(context).unfocus();
+                      setState(() => _showStickers = !_showStickers);
+                    },
+                    icon: Icon(
+                      _showStickers
+                          ? Icons.keyboard_outlined
+                          : Icons.emoji_emotions_outlined,
+                      color: _showStickers
+                          ? AppColors.primary
+                          : Colors.grey.shade600,
+                    ),
+                  ),
                   IconButton(
                     tooltip: '发送图片',
                     onPressed: _uploading ? null : _pickImage,

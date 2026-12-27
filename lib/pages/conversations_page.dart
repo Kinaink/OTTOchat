@@ -103,7 +103,8 @@ class _ConversationsPageState extends State<ConversationsPage>
         final idx = _items.indexWhere((e) => e.uid == c.uid);
         if (idx >= 0) {
           final old = _items[idx];
-          final sameAvatar = _baseUrl(old.avatarUrl) == _baseUrl(c.avatarUrl);
+          // 完整比较（签名链接会过期）：轮询拿到新链接也要保存，头像才能自动恢复
+          final sameAvatar = old.avatarUrl == c.avatarUrl;
           if (old.lastMessage != c.lastMessage ||
               old.lastTime != c.lastTime ||
               old.unread != c.unread ||

@@ -13,6 +13,8 @@
 - ✨ 动态（信息流 / 发布 / 评论 / 点赞 / 收藏 / 4000+ 内容模糊处理）
 - 🔎 本地正则搜索联系人（用户名 / 备注 / UID）
 - 🔔 系统通知：新消息弹窗、点击跳转、头像、声音与**震动提醒开关**
+- 表情包：本地表情（调用 OttoHub 图片上传）+ 在线表情（表情市场下载 JSON 图集）+ 自建表情市场后台
+- 📦 表情市场后端（PHP + SQLite）见 [backend/emoji/README.md](backend/emoji/README.md)
 - 🛡 后台保活：前台服务 + 电池白名单引导，划掉 App 也能继续收消息
 - 🖼 图片加载失败的「审核中＆处理中」占位，每 5 秒自动重试
 - 📢 可选的**自建推送后台**（PHP + SQL），可主动弹系统通知（类似闲鱼活动弹窗）
@@ -58,6 +60,7 @@ lib/
   pages/                各页面（消息、动态、聊天、聊天室、我的……）
   widgets/              头像、网络图片、自定义分页等
 backend/                可选的 PHP + SQL 推送后台（见 backend/README.md）
+backend/emoji/          可选的 PHP + SQLite 表情市场后台（见 backend/emoji/README.md）
 android/                Android 原生部分（保活服务、引擎常驻）
 docs/RELEASE.md         正式发行与分发指南
 ```

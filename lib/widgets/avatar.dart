@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../app_colors.dart';
@@ -26,6 +28,11 @@ class Avatar extends StatefulWidget {
 class _AvatarState extends State<Avatar> {
   Future<UserBrief?>? _future;
   String _displayUrl = '';
+  int _attempt = 0;
+  Timer? _retryTimer;
+  bool _failed = false;
+  bool _refreshing = false;
+  int _failCount = 0;
 
   @override
   void initState() {
@@ -37,9 +44,26 @@ class _AvatarState extends State<Avatar> {
   @override
   void didUpdateWidget(covariant Avatar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url) _syncUrl();
     if (oldWidget.uid != widget.uid) _future = null;
+    if (oldWidget.url != widget.url) {
+      _syncUrl();
+      // 之前失败过：轮询/刷新拿到新的签名链接后立刻重试
+      if (_failed && widget.url.isNotEmpty) {
+        _displayUrl = widget.url;
+        _failed = false;
+        _failCount = 0;
+        _attempt++;
+        _retryTimer?.cancel();
+        _retryTimer = null;
+      }
+    }
     _ensure();
+  }
+
+  @override
+  void dispose() {
+    _retryTimer?.cancel();
+    super.dispose();
   }
 
   static String _baseUrl(String u) => u.split('?').first;
@@ -50,13 +74,86 @@ class _AvatarState extends State<Avatar> {
     if (u.isEmpty) return;
     if (_displayUrl.isEmpty || _baseUrl(u) != _baseUrl(_displayUrl)) {
       _displayUrl = u;
+      _attempt = 0;
     }
   }
 
-  void _ensure() {
-    if (widget.url.isEmpty && widget.uid > 0 && _future == null) {
-      _future = AvatarStore.fetch(widget.uid);
+  void _ensure({bool force = false}) {
+    final uid = widget.uid;
+    if (widget.url.isNotEmpty || uid <= 0) return;
+    if (_future != null && !force) return;
+    if (force && mounted) {
+      setState(() {
+        _future = AvatarStore.fetch(uid, force: true);
+      });
+    } else {
+      _future = AvatarStore.fetch(uid);
     }
+    _future!.then((info) {
+      if (!mounted) return;
+      if (info != null && info.avatarUrl.isNotEmpty) {
+        _retryTimer?.cancel();
+        _retryTimer = null;
+        _failCount = 0;
+      } else {
+        _scheduleRetry(() => _ensure(force: true));
+      }
+    });
+  }
+
+  void _scheduleRetry(VoidCallback action) {
+    if (_failCount >= 8) return;
+    _failCount++;
+    _retryTimer?.cancel();
+    _retryTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted) return;
+      action();
+    });
+  }
+
+  /// 头像加载失败（常见于签名 URL 过期 / 启动时网络抖动）：
+  /// 先用最新的 widget.url，再向 /api/user 取全新签名链接并重试。
+  Future<void> _recoverImage() async {
+    if (_refreshing) return;
+    _refreshing = true;
+    String? fresh;
+    try {
+      if (widget.uid > 0) {
+        final info = await AvatarStore.fetch(widget.uid, force: true);
+        fresh = info?.avatarUrl;
+      }
+    } catch (_) {}
+    _refreshing = false;
+    if (!mounted) return;
+
+    String? candidate;
+    if (fresh != null && fresh.isNotEmpty) {
+      candidate = fresh;
+    } else if (widget.url.isNotEmpty && widget.url != _displayUrl) {
+      candidate = widget.url;
+    }
+
+    if (candidate != null && candidate.isNotEmpty && candidate != _displayUrl) {
+      setState(() {
+        _displayUrl = candidate!;
+        _attempt++;
+        _failed = false;
+        _failCount = 0;
+      });
+      return;
+    }
+
+    // 同一 URL 重试：清掉失败缓存再试
+    final u = _displayUrl.isNotEmpty ? _displayUrl : widget.url;
+    if (u.isNotEmpty) {
+      try {
+        await NetworkImage(u).evict();
+      } catch (_) {}
+      if (mounted) {
+        setState(() => _attempt++);
+      }
+    }
+    _scheduleRetry(_recoverImage);
   }
 
   Widget _placeholder(double size) {
@@ -75,30 +172,27 @@ class _AvatarState extends State<Avatar> {
     return ClipOval(
       child: Image.network(
         u,
+        key: ValueKey('$u#$u-#$_attempt'),
         width: widget.size,
         height: widget.size,
         fit: BoxFit.cover,
         cacheWidth: cache,
         filterQuality: FilterQuality.low,
         gaplessPlayback: true,
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (frame != null || wasSynchronouslyLoaded) {
+            _failed = false;
+            _failCount = 0;
+          }
+          return child;
+        },
         loadingBuilder: (context, child, progress) => progress == null
             ? child
             : _placeholder(widget.size),
         errorBuilder: (_, __, ___) {
-          // 失败的签名 URL 可能已过期：改用最新的 widget.url 重试
-          if (widget.url.isNotEmpty && widget.url != _displayUrl) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) setState(() => _displayUrl = widget.url);
-            });
-          } else if (widget.uid > 0) {
-            final cached = AvatarStore.peek(widget.uid);
-            if (cached != null &&
-                cached.avatarUrl.isNotEmpty &&
-                cached.avatarUrl != _displayUrl) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) setState(() => _displayUrl = cached.avatarUrl);
-              });
-            }
+          if (!_failed) {
+            _failed = true;
+            _scheduleRetry(_recoverImage);
           }
           return _placeholder(widget.size);
         },
@@ -114,9 +208,12 @@ class _AvatarState extends State<Avatar> {
     if (widget.uid > 0) {
       // 已有缓存就直接显示，避免闪一下灰
       final cached = AvatarStore.peek(widget.uid);
-      if (cached != null && cached.avatarUrl.isNotEmpty) {
-        return _network(cached.avatarUrl);
+      if (cached != null &&
+          cached.avatarUrl.isNotEmpty &&
+          cached.avatarUrl != _displayUrl) {
+        _displayUrl = cached.avatarUrl;
       }
+      if (_displayUrl.isNotEmpty) return _network(_displayUrl);
       _ensure();
       return FutureBuilder<UserBrief?>(
         future: _future,

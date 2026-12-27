@@ -17,6 +17,8 @@ import '../self_profile.dart';
 import '../session.dart';
 import '../unread_store.dart';
 import '../widgets/avatar.dart';
+import '../widgets/sticker_panel.dart';
+import 'emoji_market_page.dart';
 import '../widgets/net_image.dart';
 import 'chat_background_page.dart';
 import 'image_preview_page.dart';
@@ -52,6 +54,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Timer? _timer;
   bool _showJump = false;
   bool _uploading = false;
+  bool _showStickers = false;
   late String _friendName;
   late String _friendAvatar;
   final Set<int> _newMsgIds = {};
@@ -410,6 +413,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _openMarket() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const EmojiMarketPage()),
+    );
+  }
+
   Future<void> _pickImage() async {
     if (_uploading) return;
     final picked = await ImagePicker().pickImage(
@@ -656,11 +665,27 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ),
             ),
           ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.bottomCenter,
+            child: _showStickers
+                ? StickerPanel(
+                    onPick: (url) => _sendContent('![]($url)'),
+                    onOpenMarket: _openMarket,
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
           _ComposeBar(
             controller: _input,
             onSend: _send,
             onPickImage: _pickImage,
             uploading: _uploading,
+            stickersOpen: _showStickers,
+            onToggleStickers: () {
+              FocusScope.of(context).unfocus();
+              setState(() => _showStickers = !_showStickers);
+            },
           ),
         ],
       ),
@@ -673,12 +698,16 @@ class _ComposeBar extends StatelessWidget {
   final VoidCallback onSend;
   final VoidCallback onPickImage;
   final bool uploading;
+  final bool stickersOpen;
+  final VoidCallback onToggleStickers;
 
   const _ComposeBar({
     required this.controller,
     required this.onSend,
     required this.onPickImage,
     required this.uploading,
+    required this.stickersOpen,
+    required this.onToggleStickers,
   });
 
   @override
@@ -694,6 +723,16 @@ class _ComposeBar extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
+            IconButton(
+              tooltip: '表情',
+              onPressed: onToggleStickers,
+              icon: Icon(
+                stickersOpen
+                    ? Icons.keyboard_outlined
+                    : Icons.emoji_emotions_outlined,
+                color: stickersOpen ? AppColors.primary : Colors.grey.shade600,
+              ),
+            ),
             IconButton(
               tooltip: '发送图片',
               onPressed: uploading ? null : onPickImage,

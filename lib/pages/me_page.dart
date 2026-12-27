@@ -10,6 +10,7 @@ import '../session.dart';
 import 'blocks_page.dart';
 import 'keepalive_page.dart';
 import 'sound_settings_page.dart';
+import 'emoji_market_page.dart';
 import 'favorites_page.dart';
 import 'login_page.dart';
 
@@ -218,6 +219,12 @@ class _MePageState extends State<MePage> with AutomaticKeepAliveClientMixin {
                 _tile(Icons.star_border, '我的收藏', () {
                   Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) => const FavoritesPage(),
+                  ));
+                }),
+                const Divider(height: 1, indent: 52),
+                _tile(Icons.emoji_emotions_outlined, '表情市场', () {
+                  Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const EmojiMarketPage(),
                   ));
                 }),
                 const Divider(height: 1, indent: 52),
