@@ -101,9 +101,11 @@ class _MomentsPageState extends State<MomentsPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    // 自适应底部安全区 + 底栏胶囊高度（58）+ 底栏外边距（10）+ 间隔（14）− FAB 默认边距（16）
+    final bottomSafe = MediaQuery.of(context).viewPadding.bottom;
     return Scaffold(
       floatingActionButton: Padding(
-        padding: const EdgeInsets.only(bottom: 70),
+        padding: EdgeInsets.only(bottom: bottomSafe + 66),
         child: FloatingActionButton(
           onPressed: _openPublish,
           tooltip: '发布动态',
