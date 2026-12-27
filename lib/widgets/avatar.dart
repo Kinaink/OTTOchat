@@ -251,15 +251,84 @@ class EmptyView extends StatelessWidget {
   }
 }
 
-/// 轻提示
+/// 轻提示：屏幕中央半透明灰色小矩形 Toast，不挡视野也不拦截点击
 void showToast(BuildContext context, String text) {
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  if (messenger == null) return;
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: Text(text),
-      behavior: SnackBarBehavior.floating,
-      duration: const Duration(seconds: 2),
-    ));
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) return;
+  late OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => _CenterToast(
+      text: text,
+      onDone: () {
+        try {
+          entry.remove();
+        } catch (_) {}
+      },
+    ),
+  );
+  overlay.insert(entry);
+}
+
+class _CenterToast extends StatefulWidget {
+  final String text;
+  final VoidCallback onDone;
+
+  const _CenterToast({required this.text, required this.onDone});
+
+  @override
+  State<_CenterToast> createState() => _CenterToastState();
+}
+
+class _CenterToastState extends State<_CenterToast> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 1500), widget.onDone);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Center(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.0, end: 1.0),
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          builder: (context, t, child) {
+            return Opacity(
+              opacity: t,
+              child: Transform.scale(
+                scale: 0.92 + 0.08 * t,
+                child: child,
+              ),
+            );
+          },
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 280),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xCC555555),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                widget.text,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: Colors.white),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

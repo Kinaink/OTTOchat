@@ -137,6 +137,7 @@ class EmojiApi {
             'description': desc,
             'stickers': stickers,
             'published': published ? 1 : 0,
+            'author_name': session.username,
           }),
         ));
     final data = _decode(res);
@@ -158,6 +159,7 @@ class EmojiApi {
             'uid': session.uid,
             'token': session.token,
             'id': id,
+            'author_name': session.username,
             if (title != null) 'title': title,
             if (desc != null) 'description': desc,
             if (stickers != null) 'stickers': stickers,

@@ -9,6 +9,7 @@ import 'package:photo_view/photo_view_gallery.dart';
 
 import '../app_colors.dart';
 import '../widgets/net_image.dart';
+import '../widgets/avatar.dart' show showToast;
 
 /// 全屏图片灯箱：可左右滑动、双指缩放、双击放大、下载保存
 class ImageGalleryPage extends StatefulWidget {
@@ -54,24 +55,9 @@ class _ImageGalleryPageState extends State<ImageGalleryPage> {
       }
       final bytes = Uint8List.fromList(res.bodyBytes);
       await Gal.putImageBytes(bytes, album: 'OTTOchat');
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(const SnackBar(
-            content: Text('已保存到相册'),
-            behavior: SnackBarBehavior.floating,
-            duration: Duration(seconds: 2),
-          ));
-      }
+      if (mounted) showToast(context, '已保存到相册');
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(
-            content: Text('下载失败：$e'),
-            behavior: SnackBarBehavior.floating,
-          ));
-      }
+      if (mounted) showToast(context, '下载失败：$e');
     } finally {
       if (mounted) setState(() => _downloading = false);
     }

@@ -102,12 +102,19 @@ class _MomentsPageState extends State<MomentsPage>
   Widget build(BuildContext context) {
     super.build(context);
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.edit_square, color: AppColors.greyAction),
-          tooltip: '发布动态',
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.only(bottom: 70),
+        child: FloatingActionButton(
           onPressed: _openPublish,
+          tooltip: '发布动态',
+          shape: const CircleBorder(),
+          backgroundColor: AppColors.primary,
+          foregroundColor: Colors.white,
+          elevation: 4,
+          child: const Icon(Icons.add, size: 28),
         ),
+      ),
+      appBar: AppBar(
         title: const Text('动态'),
         actions: [
           IconButton(

@@ -6,6 +6,7 @@ import '../image_source.dart';
 
 import '../app_colors.dart';
 import '../chat_background_store.dart';
+import '../widgets/avatar.dart' show showToast;
 
 /// 聊天背景设置：纯色 / 本地图片
 class ChatBackgroundPage extends StatefulWidget {
@@ -32,11 +33,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
       await File(picked).copy(target.path);
       await ChatBackgroundStore.setImage(widget.uid, target.path);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('设置失败：$e')),
-        );
-      }
+      if (mounted) showToast(context, '设置失败：$e');
     } finally {
       if (mounted) setState(() => _picking = false);
     }

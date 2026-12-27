@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../image_source.dart';
 
 import '../api.dart';
+import '../avatar_store.dart';
 import '../app_colors.dart';
 import '../emoji_api.dart';
 import '../emoji_store.dart';
@@ -795,6 +796,7 @@ class _EmojiPackDetailPageState extends State<EmojiPackDetailPage> {
   bool _loading = true;
   String _error = '';
   EmojiPack? _pack;
+  String _resolvedName = '';
 
   int get _id => int.tryParse('${widget.item['id'] ?? 0}') ?? 0;
 
@@ -823,7 +825,18 @@ class _EmojiPackDetailPageState extends State<EmojiPackDetailPage> {
     });
     try {
       final pack = await EmojiApi.get(_id);
-      if (mounted) setState(() => _pack = pack);
+      // 旧图集可能没存作者昵称：向用户接口查一次
+      var resolved = '';
+      if (pack.authorName.isEmpty && pack.authorUid > 0) {
+        final info = await AvatarStore.fetch(pack.authorUid);
+        resolved = info?.username ?? '';
+      }
+      if (mounted) {
+        setState(() {
+          _pack = pack;
+          _resolvedName = resolved;
+        });
+      }
     } catch (e) {
       if (!mounted) return;
       // 兜底：市场列表里已带部分信息，仍然显示发布者与封面
@@ -860,6 +873,7 @@ class _EmojiPackDetailPageState extends State<EmojiPackDetailPage> {
     if (fromPack.isNotEmpty) return fromPack;
     final fromItem = '${widget.item['author_name'] ?? ''}'.trim();
     if (fromItem.isNotEmpty) return fromItem;
+    if (_resolvedName.isNotEmpty) return _resolvedName;
     final uid = pack?.authorUid ?? int.tryParse('${widget.item['uid'] ?? 0}') ?? 0;
     return uid > 0 ? 'UID $uid' : '未知用户';
   }
