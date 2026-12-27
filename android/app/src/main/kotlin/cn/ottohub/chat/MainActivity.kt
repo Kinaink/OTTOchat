@@ -1,10 +1,15 @@
 package cn.ottohub.chat
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
+import android.provider.OpenableColumns
 import android.provider.Settings
+import android.webkit.MimeTypeMap
+import java.io.File
+import java.io.FileOutputStream
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
@@ -13,6 +18,10 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val channel = "ottochat/keepalive"
     private val notificationChannel = "ottochat/notification"
+    private val filePickerChannel = "ottochat/filepicker"
+    private val pickRequestCode = 7101
+    private var pendingPickResult: MethodChannel.Result? = null
+    private var pendingPickMultiple = false
 
     private var lastTapId = 0
     private var lastTapPayload: String? = null
@@ -25,6 +34,95 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleNotificationIntent(intent)
+    }
+
+    /// 用系统文件管理器选图片（不走相册 App，避免澎湃「安全相册」）
+    private fun startPickImages(multiple: Boolean, result: MethodChannel.Result) {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                if (multiple) {
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            pendingPickResult = result
+            pendingPickMultiple = multiple
+            startActivityForResult(intent, pickRequestCode)
+        } catch (e: Exception) {
+            try {
+                val fallback = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                    if (multiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+                pendingPickResult = result
+                pendingPickMultiple = multiple
+                startActivityForResult(Intent.createChooser(fallback, "选择图片"), pickRequestCode)
+            } catch (e2: Exception) {
+                result.error("pick_failed", e2.message, null)
+            }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != pickRequestCode) return
+        val result = pendingPickResult
+        pendingPickResult = null
+        if (result == null) return
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            result.success(emptyList<String>())
+            return
+        }
+        try {
+            val uris = ArrayList<Uri>()
+            val clip = data.clipData
+            if (clip != null && pendingPickMultiple) {
+                for (i in 0 until clip.itemCount) {
+                    clip.getItemAt(i)?.uri?.let { uris.add(it) }
+                }
+            } else {
+                data.data?.let { uris.add(it) }
+            }
+            val out = ArrayList<String>()
+            val ts = System.currentTimeMillis()
+            uris.take(20).forEachIndexed { index, uri ->
+                try {
+                    val copied = copyUriToCache(uri, ts, index)
+                    if (copied != null) out.add(copied.absolutePath)
+                } catch (_: Exception) {
+                }
+            }
+            result.success(out)
+        } catch (e: Exception) {
+            result.success(emptyList<String>())
+        }
+    }
+
+    private fun copyUriToCache(uri: Uri, ts: Long, index: Int): File? {
+        val resolver = contentResolver
+        var displayName: String? = null
+        try {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) displayName = c.getString(idx)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        var ext = displayName?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        if (ext.isEmpty() || ext.length > 5) {
+            val mime = resolver.getType(uri) ?: ""
+            ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.lowercase() ?: "jpg"
+        }
+        val file = File(cacheDir, "pick_${ts}_$index.$ext")
+        resolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(file).use { output -> input.copyTo(output) }
+        } ?: return null
+        return if (file.length() > 0) file else null
     }
 
     /// 通知点击后 Activity 的 intent 带 SELECT_NOTIFICATION action 和 payload；
@@ -53,6 +151,15 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, filePickerChannel).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "pickImages" -> {
+                    val multiple = (call.argument<Boolean>("multiple")) ?: false
+                    startPickImages(multiple, result)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, notificationChannel).setMethodCallHandler { call, result ->
             when (call.method) {
                 "consumePendingTap" -> {

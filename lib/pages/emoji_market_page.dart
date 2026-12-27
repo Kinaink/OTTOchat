@@ -1,13 +1,14 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
+import '../image_source.dart';
 
 import '../api.dart';
 import '../app_colors.dart';
 import '../emoji_api.dart';
 import '../emoji_store.dart';
-import '../widgets/avatar.dart' show showToast;
+import '../widgets/avatar.dart';
+import 'image_preview_page.dart';
 import '../widgets/net_image.dart';
 
 /// 表情市场：在线表情图集（下载到本地「在线表情」）+ 我的发布管理
@@ -47,7 +48,7 @@ class _EmojiMarketPageState extends State<EmojiMarketPage> {
 
   Future<void> _load() async {
     if (mounted) setState(() {
-      _loading = _market.isEmpty && _mine.isEmpty;
+      _loading = _tab == 0 ? _market.isEmpty : _mine.isEmpty;
       _error = '';
     });
     try {
@@ -321,7 +322,10 @@ class _EmojiMarketPageState extends State<EmojiMarketPage> {
         : 'UID ${item['uid'] ?? '?'}';
     final count = item['stickers_count'] ?? item['count'] ?? 0;
     final downloaded = EmojiStore.hasPack(id);
-    return Padding(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _openDetail(item),
+      child: Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
       child: Row(
         children: [
@@ -376,6 +380,15 @@ class _EmojiMarketPageState extends State<EmojiMarketPage> {
                   child: const Text('下载', style: TextStyle(fontSize: 12)),
                 ),
         ],
+      ),
+      ),
+    );
+  }
+
+  Future<void> _openDetail(Map<String, dynamic> item) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => EmojiPackDetailPage(item: item),
       ),
     );
   }
@@ -489,10 +502,7 @@ class _EmojiPackEditPageState extends State<_EmojiPackEditPage> {
 
   Future<void> _pickImages() async {
     if (_uploading) return;
-    final picked = await ImagePicker().pickMultiImage(
-      maxWidth: 600,
-      imageQuality: 82,
-    );
+    final picked = await pickImagePaths(multiple: true);
     if (picked.isEmpty) return;
     setState(() {
       _uploading = true;
@@ -502,7 +512,7 @@ class _EmojiPackEditPageState extends State<_EmojiPackEditPage> {
     try {
       for (final f in picked) {
         try {
-          final url = await Api.uploadImage(File(f.path));
+          final url = await Api.uploadImage(File(f));
           if (!_stickers.contains(url)) _stickers.add(url);
         } catch (_) {}
         if (mounted) setState(() => _uploadDone++);
@@ -767,6 +777,267 @@ class _EmojiPackEditPageState extends State<_EmojiPackEditPage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 图集详情：查看包含的表情、发布者头像与名称，可下载/移除
+class EmojiPackDetailPage extends StatefulWidget {
+  final Map<String, dynamic> item;
+
+  const EmojiPackDetailPage({super.key, required this.item});
+
+  @override
+  State<EmojiPackDetailPage> createState() => _EmojiPackDetailPageState();
+}
+
+class _EmojiPackDetailPageState extends State<EmojiPackDetailPage> {
+  bool _loading = true;
+  String _error = '';
+  EmojiPack? _pack;
+
+  int get _id => int.tryParse('${widget.item['id'] ?? 0}') ?? 0;
+
+  @override
+  void initState() {
+    super.initState();
+    EmojiStore.load();
+    EmojiStore.version.addListener(_onStore);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    EmojiStore.version.removeListener(_onStore);
+    super.dispose();
+  }
+
+  void _onStore() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _load() async {
+    if (mounted) setState(() {
+      _loading = true;
+      _error = '';
+    });
+    try {
+      final pack = await EmojiApi.get(_id);
+      if (mounted) setState(() => _pack = pack);
+    } catch (e) {
+      if (!mounted) return;
+      // 兜底：市场列表里已带部分信息，仍然显示发布者与封面
+      final stickers = widget.item['stickers'];
+      if (stickers is List && stickers.isNotEmpty) {
+        final list = <String>[];
+        for (final s in stickers) {
+          final u = s is Map ? '${s['url'] ?? ''}' : '$s';
+          if (u.trim().isNotEmpty) list.add(u.trim());
+        }
+        setState(() {
+          _pack = EmojiPack(
+            id: _id,
+            title: '${widget.item['title'] ?? ''}',
+            desc: '${widget.item['description'] ?? ''}',
+            authorUid: int.tryParse('${widget.item['uid'] ?? 0}') ?? 0,
+            authorName: '${widget.item['author_name'] ?? ''}',
+            stickers: list,
+            updatedAt: '${widget.item['updated_at'] ?? ''}',
+          );
+          _error = '';
+        });
+      } else {
+        setState(() => _error = '$e');
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  String _authorName() {
+    final pack = _pack;
+    final fromPack = pack?.authorName ?? '';
+    if (fromPack.isNotEmpty) return fromPack;
+    final fromItem = '${widget.item['author_name'] ?? ''}'.trim();
+    if (fromItem.isNotEmpty) return fromItem;
+    final uid = pack?.authorUid ?? int.tryParse('${widget.item['uid'] ?? 0}') ?? 0;
+    return uid > 0 ? 'UID $uid' : '未知用户';
+  }
+
+  int _authorUid() {
+    return _pack?.authorUid ??
+        int.tryParse('${widget.item['uid'] ?? 0}') ??
+        0;
+  }
+
+  String _timeText() {
+    final raw = '${_pack?.updatedAt ?? widget.item['updated_at'] ?? ''}'.trim();
+    final ts = int.tryParse(raw);
+    if (ts == null) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(
+      ts > 1000000000000 ? ts : ts * 1000,
+    );
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)} '
+        '${two(d.hour)}:${two(d.minute)}';
+  }
+
+  Future<void> _download() async {
+    final pack = _pack;
+    if (pack == null || _id <= 0) return;
+    if (EmojiStore.hasPack(_id)) {
+      await EmojiStore.removePack(_id);
+      if (mounted) showToast(context, '已从在线表情移除');
+      return;
+    }
+    if (pack.stickers.isEmpty) {
+      showToast(context, '该图集暂无表情');
+      return;
+    }
+    await EmojiStore.addPack(pack);
+    if (mounted) showToast(context, '已下载到在线表情');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pack = _pack;
+    final author = _authorName();
+    final uid = _authorUid();
+    final stickers = pack?.stickers ?? const <String>[];
+    return Scaffold(
+      backgroundColor: Colors.white,
+      appBar: AppBar(title: const Text('图集详情')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error.isNotEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 32),
+                        child: Text(_error,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.grey)),
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton(
+                          onPressed: _load, child: const Text('重试')),
+                    ],
+                  ),
+                )
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 40),
+                  children: [
+                    Row(
+                      children: [
+                        Avatar(
+                          url: '',
+                          name: author,
+                          uid: uid,
+                          size: 42,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(author,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 2),
+                              Text('发布者 · UID $uid',
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.textSub)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Text(pack?.title.isNotEmpty == true
+                            ? pack!.title
+                            : '${widget.item['title'] ?? '未命名'}',
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    if ((pack?.desc ?? '').isNotEmpty)
+                      Text(pack!.desc,
+                          style: const TextStyle(
+                              fontSize: 13, color: AppColors.textSub)),
+                    const SizedBox(height: 8),
+                    Text(
+                      [
+                        '${stickers.length} 张表情',
+                        if (_timeText().isNotEmpty) '更新于 ${_timeText()}',
+                      ].join(' · '),
+                      style: TextStyle(
+                          fontSize: 12, color: Colors.grey.shade500),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: EmojiStore.hasPack(_id)
+                              ? OutlinedButton.icon(
+                                  onPressed: _download,
+                                  icon: const Icon(Icons.check, size: 18),
+                                  label: const Text('已下载（点击移除）'),
+                                )
+                              : FilledButton.icon(
+                                  onPressed: stickers.isEmpty
+                                      ? null
+                                      : _download,
+                                  icon: const Icon(
+                                      Icons.download_outlined,
+                                      size: 18),
+                                  label: const Text('下载到在线表情'),
+                                ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    if (stickers.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 40),
+                        child: Center(
+                          child: Text('该图集还没有表情图片',
+                              style: TextStyle(
+                                  fontSize: 13, color: Colors.grey)),
+                        ),
+                      )
+                    else
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: stickers.length,
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 4,
+                          mainAxisSpacing: 8,
+                          crossAxisSpacing: 8,
+                        ),
+                        itemBuilder: (context, i) {
+                          final url = stickers[i];
+                          return GestureDetector(
+                            onTap: () => openImageGallery(context, stickers,
+                                initialIndex: i),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: NetImage(
+                                url: url,
+                                cacheWidth: 240,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
     );
   }
 }

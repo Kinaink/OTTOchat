@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
+import '../image_source.dart';
 
 import '../api.dart';
 import '../app_colors.dart';
@@ -40,15 +40,11 @@ class _PublishPageState extends State<PublishPage> {
       showToast(context, '最多 9 张图');
       return;
     }
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1600,
-      imageQuality: 85,
-    );
+    final picked = await pickImagePath();
     if (picked == null) return;
     setState(() => _uploading = true);
     try {
-      final file = File(picked.path);
+      final file = File(picked);
       final url = await Api.uploadImage(file);
       if (!mounted) return;
       setState(() {

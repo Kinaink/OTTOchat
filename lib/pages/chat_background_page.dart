@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import '../image_source.dart';
 
 import '../app_colors.dart';
 import '../chat_background_store.dart';
@@ -22,18 +22,14 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
 
   Future<void> _pickImage() async {
     if (_picking) return;
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 2000,
-      imageQuality: 90,
-    );
+    final picked = await pickImagePath();
     if (picked == null) return;
     setState(() => _picking = true);
     try {
       final dir = await getApplicationDocumentsDirectory();
       final target = File(
           '${dir.path}/chat_bg_${widget.uid}_${DateTime.now().millisecondsSinceEpoch}.img');
-      await File(picked.path).copy(target.path);
+      await File(picked).copy(target.path);
       await ChatBackgroundStore.setImage(widget.uid, target.path);
     } catch (e) {
       if (mounted) {

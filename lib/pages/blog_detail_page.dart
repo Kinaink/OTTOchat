@@ -1,13 +1,16 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
+import '../image_source.dart';
 
 import '../api.dart';
 import '../app_colors.dart';
 import '../markdown_utils.dart';
 import '../models.dart';
 import '../widgets/avatar.dart';
+import '../widgets/net_image.dart';
+import '../widgets/sticker_panel.dart';
+import 'emoji_market_page.dart';
 import '../widgets/markdown_text.dart';
 import 'image_preview_page.dart';
 
@@ -26,7 +29,7 @@ class _BlogDetailPageState extends State<BlogDetailPage> {
   final Map<String, List<CommentItem>> _children = {};
   final Set<String> _expanded = {};
   final Set<String> _childrenLoading = {};
-  final List<File> _commentFiles = [];
+  final List<File?> _commentFiles = [];
   final List<String> _commentUrls = [];
   final _commentCtrl = TextEditingController();
 
@@ -38,6 +41,7 @@ class _BlogDetailPageState extends State<BlogDetailPage> {
   String _commentError = '';
   String _replyRootBcid = '';
   String _replyName = '';
+  bool _showStickers = false;
 
   @override
   void initState() {
@@ -173,15 +177,11 @@ class _BlogDetailPageState extends State<BlogDetailPage> {
 
   Future<void> _pickCommentImage() async {
     if (_uploading) return;
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1600,
-      imageQuality: 85,
-    );
+    final picked = await pickImagePath();
     if (picked == null) return;
     setState(() => _uploading = true);
     try {
-      final file = File(picked.path);
+      final file = File(picked);
       final url = await Api.uploadImage(file);
       if (!mounted) return;
       setState(() {
@@ -193,6 +193,43 @@ class _BlogDetailPageState extends State<BlogDetailPage> {
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
+  }
+
+  Widget _commentImage(int i, {double? size, BoxFit? fit}) {
+    final f = _commentFiles[i];
+    if (f != null) {
+      return Image.file(
+        f,
+        width: size,
+        height: size,
+        fit: fit,
+        errorBuilder: (_, __, ___) => Container(
+          width: size,
+          height: size,
+          color: const Color(0xFFF0F0F0),
+        ),
+      );
+    }
+    if (i < _commentUrls.length) {
+      return NetImage(
+        url: _commentUrls[i],
+        width: size,
+        height: size,
+        fit: fit ?? BoxFit.cover,
+        cacheWidth: size != null ? (size * 3).round() : null,
+      );
+    }
+    return Container(
+      width: size,
+      height: size,
+      color: const Color(0xFFF0F0F0),
+    );
+  }
+
+  Future<void> _openMarket() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const EmojiMarketPage()),
+    );
   }
 
   Future<void> _postComment() async {
@@ -495,7 +532,8 @@ class _BlogDetailPageState extends State<BlogDetailPage> {
                                       children: [
                                         InteractiveViewer(
                                           maxScale: 6,
-                                          child: Image.file(_commentFiles[i]),
+                                          child: _commentImage(i,
+                                              fit: BoxFit.contain),
                                         ),
                                         Positioned(
                                           right: 4,
@@ -514,18 +552,8 @@ class _BlogDetailPageState extends State<BlogDetailPage> {
                               },
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(8),
-                                child: Image.file(
-                                  _commentFiles[i],
-                                  width: 64,
-                                  height: 64,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) =>
-                                      Container(
-                                    width: 64,
-                                    height: 64,
-                                    color: const Color(0xFFF0F0F0),
-                                  ),
-                                ),
+                                child: _commentImage(i,
+                                    size: 64, fit: BoxFit.cover),
                               ),
                             ),
                             Positioned(
@@ -554,6 +582,24 @@ class _BlogDetailPageState extends State<BlogDetailPage> {
                 ),
               ),
             ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.bottomCenter,
+            child: _showStickers
+                ? StickerPanel(
+                    onPick: (url) {
+                      FocusScope.of(context).unfocus();
+                      setState(() {
+                        _commentUrls.add(url);
+                        _commentFiles.add(null);
+                        _showStickers = false;
+                      });
+                    },
+                    onOpenMarket: _openMarket,
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
           SafeArea(
             top: false,
             child: Container(
@@ -564,6 +610,21 @@ class _BlogDetailPageState extends State<BlogDetailPage> {
               ),
               child: Row(
                 children: [
+                  IconButton(
+                    tooltip: '表情',
+                    onPressed: () {
+                      FocusScope.of(context).unfocus();
+                      setState(() => _showStickers = !_showStickers);
+                    },
+                    icon: Icon(
+                      _showStickers
+                          ? Icons.keyboard_outlined
+                          : Icons.emoji_emotions_outlined,
+                      color: _showStickers
+                          ? AppColors.primary
+                          : Colors.grey.shade600,
+                    ),
+                  ),
                   IconButton(
                     tooltip: '添加图片',
                     onPressed: _uploading ? null : _pickCommentImage,

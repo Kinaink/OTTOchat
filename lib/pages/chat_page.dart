@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
+import '../image_source.dart';
 
 import '../api.dart';
 import '../app_colors.dart';
@@ -421,15 +421,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   Future<void> _pickImage() async {
     if (_uploading) return;
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1600,
-      imageQuality: 85,
-    );
+    final picked = await pickImagePath();
     if (picked == null) return;
     setState(() => _uploading = true);
     try {
-      final url = await Api.uploadImage(File(picked.path));
+      final url = await Api.uploadImage(File(picked));
       await _sendContent('![]($url)');
     } catch (e) {
       if (mounted) showToast(context, '$e');
@@ -900,8 +896,6 @@ class _MessageRow extends StatelessWidget {
               ],
             ),
           ),
-          if (mine) const SizedBox(width: 8),
-          if (mine) avatarWidget,
         ],
       ),
     );

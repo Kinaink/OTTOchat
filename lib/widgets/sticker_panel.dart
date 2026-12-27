@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
+import '../image_source.dart';
 
 import '../api.dart';
 import '../app_colors.dart';
@@ -44,15 +44,11 @@ class _StickerPanelState extends State<StickerPanel> {
 
   Future<void> _addLocal() async {
     if (_uploading) return;
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 800,
-      imageQuality: 85,
-    );
+    final picked = await pickImagePath();
     if (picked == null) return;
     setState(() => _uploading = true);
     try {
-      final url = await Api.uploadImage(File(picked.path));
+      final url = await Api.uploadImage(File(picked));
       await EmojiStore.addLocal(url);
       if (mounted) showToast(context, '已添加到我的表情');
     } catch (e) {

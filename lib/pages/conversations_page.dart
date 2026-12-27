@@ -504,15 +504,13 @@ class _ConversationsPageState extends State<ConversationsPage>
                         return ListTile(
                           contentPadding: const EdgeInsets.symmetric(
                               horizontal: 16, vertical: 2),
-                          leading: Container(
-                            width: 44,
-                            height: 44,
-                            decoration: const BoxDecoration(
-                              color: AppColors.primaryTint,
-                              shape: BoxShape.circle,
+                          leading: ClipOval(
+                            child: Image.asset(
+                              'assets/img/chatroom_logo.png',
+                              width: 44,
+                              height: 44,
+                              fit: BoxFit.cover,
                             ),
-                            child: const Icon(Icons.public,
-                                color: AppColors.primary),
                           ),
                           title: Row(
                             children: const [

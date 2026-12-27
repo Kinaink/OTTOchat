@@ -5,8 +5,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import '../image_source.dart';
 
 import '../api.dart';
 import '../chat_background_store.dart';
@@ -56,6 +56,9 @@ class _ChatroomPageState extends State<ChatroomPage> {
   bool _uploading = false;
   bool _showStickers = false;
   Set<int> _lastBlocked = {};
+  final Map<int, GlobalKey> _msgKeys = {};
+  int _highlightId = 0;
+  Timer? _highlightTimer;
 
   @override
   void initState() {
@@ -88,6 +91,7 @@ class _ChatroomPageState extends State<ChatroomPage> {
     ChatBackgroundStore.version.removeListener(_onBgChanged);
     ChatBlockStore.version.removeListener(_onBlocksChanged);
     _scroll.removeListener(_onScroll);
+    _highlightTimer?.cancel();
     _reconnectTimer?.cancel();
     _pingTimer?.cancel();
     _wsSub?.cancel();
@@ -111,6 +115,62 @@ class _ChatroomPageState extends State<ChatroomPage> {
     final show = p.pixels > 700;
     if (show != _showJump && mounted) {
       setState(() => _showJump = show);
+    }
+  }
+
+  GlobalKey _keyFor(int id) => _msgKeys.putIfAbsent(id, () => GlobalKey());
+
+  /// 点击引用回复：滚动到原消息并高亮
+  Future<void> _jumpToMessage(int id) async {
+    if (id <= 0) return;
+    var tries = 0;
+    while (!_messages.any((m) => m.id == id) && _hasMore && tries < 8) {
+      tries++;
+      await _loadHistory();
+      if (!mounted) return;
+    }
+    final idx = _messages.indexWhere((m) => m.id == id);
+    if (idx < 0) {
+      if (mounted) showToast(context, '原消息未在已加载的记录中');
+      return;
+    }
+    _highlightId = id;
+    _highlightTimer?.cancel();
+    _highlightTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _highlightId = 0);
+    });
+    if (mounted) setState(() {});
+    if (!_scroll.hasClients) return;
+    final revIndex = _messages.length - 1 - idx;
+    final max = _scroll.position.maxScrollExtent;
+    await _scroll.animateTo(
+      (revIndex * 76.0).clamp(0.0, max),
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+    if (!mounted) return;
+    for (var i = 0; i < 10; i++) {
+      final ctx = _msgKeys[id]?.currentContext;
+      if (ctx != null) {
+        await Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+        );
+        if (mounted) setState(() => _highlightId = id);
+        return;
+      }
+      if (!_scroll.hasClients) break;
+      final p = _scroll.position;
+      final want = revIndex * 76.0;
+      final step = want > p.pixels ? 220.0 : -220.0;
+      final next = (p.pixels + step).clamp(0.0, p.maxScrollExtent);
+      if (next == p.pixels) break;
+      await _scroll.animateTo(next,
+          duration: const Duration(milliseconds: 160), curve: Curves.easeOut);
+      await Future.delayed(const Duration(milliseconds: 120));
+      if (!mounted) return;
     }
   }
 
@@ -391,15 +451,11 @@ class _ChatroomPageState extends State<ChatroomPage> {
 
   Future<void> _pickImage() async {
     if (_uploading) return;
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1600,
-      imageQuality: 85,
-    );
+    final picked = await pickImagePath();
     if (picked == null) return;
     setState(() => _uploading = true);
     try {
-      final url = await Api.uploadImage(File(picked.path));
+      final url = await Api.uploadImage(File(picked));
       _sendContent('![]($url)');
     } catch (e) {
       if (mounted) showToast(context, '$e');
@@ -567,14 +623,30 @@ class _ChatroomPageState extends State<ChatroomPage> {
                           final m = _messages[_messages.length - 1 - i];
                           final mine =
                               m.uid == _myUid || m.uid == session.uid;
-                          return GestureDetector(
-                            onLongPress: () => _showMenu(m),
-                            onDoubleTap: () {
-                              Clipboard.setData(
-                                  ClipboardData(text: m.content));
-                              showToast(context, '已复制');
-                            },
-                            child: _ChatroomRow(message: m, mine: mine),
+                          final highlight = _highlightId == m.id;
+                          return Container(
+                            key: _keyFor(m.id),
+                            decoration: BoxDecoration(
+                              color: highlight
+                                  ? const Color(0x33FFC107)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: GestureDetector(
+                              onLongPress: () => _showMenu(m),
+                              onDoubleTap: () {
+                                Clipboard.setData(
+                                    ClipboardData(text: m.content));
+                                showToast(context, '已复制');
+                              },
+                              child: _ChatroomRow(
+                                message: m,
+                                mine: mine,
+                                onTapReply: m.replyId > 0
+                                    ? () => _jumpToMessage(m.replyId)
+                                    : null,
+                              ),
+                            ),
                           );
                         },
                       ),
@@ -790,8 +862,10 @@ class _ChatroomPageState extends State<ChatroomPage> {
 class _ChatroomRow extends StatelessWidget {
   final ChatroomMessage message;
   final bool mine;
+  final VoidCallback? onTapReply;
 
-  const _ChatroomRow({required this.message, required this.mine});
+  const _ChatroomRow(
+      {required this.message, required this.mine, this.onTapReply});
 
   @override
   Widget build(BuildContext context) {
@@ -841,7 +915,10 @@ class _ChatroomRow extends StatelessWidget {
                 if (message.replyUsername.isNotEmpty ||
                     message.replyContent.isNotEmpty) ...[
                   const SizedBox(height: 3),
-                  Container(
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onTapReply,
+                    child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.only(left: 8, top: 2, bottom: 2),
                     decoration: const BoxDecoration(
@@ -870,6 +947,7 @@ class _ChatroomRow extends StatelessWidget {
                         ),
                       ],
                     ),
+                  ),
                   ),
                 ],
                 if (images.isNotEmpty) ...[
